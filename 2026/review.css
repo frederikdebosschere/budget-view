@@ -38,6 +38,7 @@ ul, ol { list-style: none; }
 .phone {
   position: relative; width: 100%; height: 100vh; height: 100dvh;
   margin: 0 auto; padding: 0; max-width: none; overflow: hidden; background: #fafdff;
+  container-type: size;
 }
 @media (min-width: 560px) and (min-height: 560px) {
   body { display: grid; place-items: center; }
@@ -111,7 +112,7 @@ ul, ol { list-style: none; }
 /* Bank card character on its clouds */
 .cloudy { position: absolute; left: 0; right: 0; bottom: 0; height: 24%; pointer-events: none; }
 .puffs { position: absolute; left: 0; bottom: 0; width: 100%; height: 56px; }
-.buddy { position: absolute; right: 20px; bottom: 20px; width: 124px; height: 98px; overflow: visible; }
+.buddy { position: absolute; right: 20px; bottom: 20px; width: 184px; height: 146px; overflow: visible; }
 .cover .cloudy { height: 48%; }
 .cover .puffs { height: 110px; }
 .cover .buddy { left: 50%; right: auto; bottom: 26px; width: min(76vw, 310px); height: auto; aspect-ratio: 240 / 190; margin-left: calc(min(76vw, 310px) / -2); }
@@ -141,7 +142,9 @@ ul, ol { list-style: none; }
 .steam { fill: none; stroke: #fff; stroke-width: 6; stroke-linecap: round; }
 
 /* Cover: the card travels over the months */
-.trip { --tile: 104px; --step: 116px; --floor: 48px; --rider: 176px; }
+.trip { --tile: 120px; --step: 134px; --floor: 44px; --rider: 290px; }
+.trip .spark { top: -6%; }
+.trip .spark.two { top: -2%; }
 .trip .puffs { height: 64px; }
 .months {
   position: absolute; left: 50%; bottom: var(--floor); display: flex; gap: calc(var(--step) - var(--tile));
@@ -154,16 +157,16 @@ ul, ol { list-style: none; }
 .trip .buddy { width: var(--rider); margin-left: calc(var(--rider) / -2); bottom: calc(var(--floor) + var(--tile) + var(--rider) * .06); }
 
 /* Closing slide: two cards and their baby */
-.family { --grown: 160px; }
-.family .buddy { width: var(--grown); margin: 0; left: 5%; bottom: 58px; }
-.family .buddy.lilac { left: auto; right: 5%; bottom: 66px; }
-.family .buddy.pink { width: calc(var(--grown) * .62); left: 50%; margin-left: calc(var(--grown) * -.31); bottom: 62px; }
+.family { --grown: 240px; }
+.family .puffs { height: 64px; }
+.family .buddy { width: var(--grown); margin: 0; left: -10px; bottom: 205px; }
+.family .buddy.lilac { left: auto; right: -10px; bottom: 165px; }
+.family .buddy.pink { width: calc(var(--grown) * .7); left: 50%; margin-left: calc(var(--grown) * -.35); bottom: 38px; }
 
 /* The detective leans over the bottom of the grid */
 .inspect .viz { margin-top: auto; margin-bottom: 126px; }
-.inspect .buddy { width: 184px; height: 146px; }
 .inspect .grid { max-width: 330px; }
-.inspect .spark, .bubbles ~ .cloudy .spark { display: none; }
+.inspect .spark, .dense .spark, .family .spark, .bubbles ~ .cloudy .spark { display: none; }
 .inspect .legend { margin: 16px 0; }
 .inspect .cloudy { z-index: 2; }
 .spark { position: absolute; width: 22px; height: 22px; color: #ff8a4c; }
@@ -202,11 +205,11 @@ ul, ol { list-style: none; }
 .meter b { display: block; height: 100%; border-radius: 8px; background: var(--blue); transform-origin: left; }
 
 .dense .viz { margin-top: 18px; }
-.dense .row { padding: 6px 0; }
+.dense .row { padding: 4px 0; }
 .dense .row small { font-size: 12px; line-height: 1.25; }
 
 /* Bubbles */
-.bubbles { flex: 1; min-height: 0; margin-bottom: 128px; }
+.bubbles { flex: 1; min-height: 0; margin-bottom: 148px; }
 .bubbles li {
   position: absolute; width: var(--d); height: var(--d); padding: 0 calc(var(--d) * .09); border-radius: 50%;
   display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center;
@@ -270,7 +273,7 @@ ul, ol { list-style: none; }
   .on .spark { animation: twinkle 2.400s ease-in-out infinite; }
 }
 
-@media (max-height: 720px) {
+@container (max-height: 820px) {
   .slide { padding-top: calc(env(safe-area-inset-top) + 58px); }
   .slide h2 { font-size: 28px; }
   .cover h2 { font-size: 48px; }
@@ -279,37 +282,41 @@ ul, ol { list-style: none; }
   .viz { margin-top: 16px; }
   .grid { max-width: 210px; }
   .row { padding: 7px 0; }
-  .buddy { width: 92px; height: 73px; }
-  .trip { --tile: 84px; --step: 94px; --floor: 40px; --rider: 138px; }
+  .buddy { width: 142px; height: 112px; }
+  .trip { --tile: 84px; --step: 94px; --floor: 36px; --rider: 236px; }
   .trip .puffs { height: 54px; }
-  .family { --grown: 142px; }
+  .family { --grown: 200px; }
+  .family .buddy { bottom: 134px; }
+  .family .buddy.lilac { bottom: 106px; }
+  .family .buddy.pink { bottom: 28px; }
+  .family .puffs { height: 48px; }
   .inspect .viz { margin-bottom: 92px; }
-  .inspect .buddy { width: 142px; height: 112px; }
   .inspect .grid { max-width: 264px; }
   .inspect .legend { margin: 12px 0; }
-  .bubbles { margin-bottom: 88px; }
+  .bubbles { margin-bottom: 112px; }
   .month { padding-top: 21px; border-radius: 16px; }
   .month b { font-size: 16px; }
   .month i { height: 24px; }
-  .dense .row { padding: 2.500px 0; }
+  .dense .row { padding: 1px 0; }
   .dense .row .n, .dense .row .num { font-size: 15px; line-height: 1.25; }
   .slide:not(.cover) .spark { display: none; }
 }
-@media (max-height: 600px) {
-  .trip { --tile: 72px; --step: 80px; --floor: 26px; --rider: 112px; }
+@container (max-height: 600px) {
+  .trip { --tile: 72px; --step: 80px; --floor: 26px; --rider: 186px; }
+  .buddy { width: 120px; height: 95px; }
   .trip .puffs { height: 36px; }
   .month i { height: 12px; }
-  .family { --grown: 118px; }
-  .family .buddy { bottom: 40px; }
+  .family { --grown: 142px; }
+  .family .buddy { bottom: 58px; }
   .family .buddy.lilac { bottom: 46px; }
-  .family .buddy.pink { bottom: 42px; }
+  .family .buddy.pink { bottom: 18px; }
   .inspect .viz { margin-bottom: 60px; }
-  .inspect .buddy { width: 120px; height: 95px; }
+  .bubbles { margin-bottom: 92px; }
   .inspect .grid { max-width: 176px; }
   .dense .viz { margin-top: 10px; padding: 4px 16px; }
   .dense .row { padding: 0; gap: 0 14px; }
   .dense .row .n, .dense .row .num { font-size: 14px; line-height: 1.2; }
   .dense .row small { font-size: 11px; line-height: 1.2; }
-  .family .puffs { height: 64px; }
+  .family .puffs { height: 34px; }
   .cover .spark { display: none; }
 }
