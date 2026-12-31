@@ -358,7 +358,8 @@ function pack(w, h, radii, gap = 6) {
         }
       });
       return out.filter(([x, y]) => x >= ri - 0.01 && y >= ri - 0.01 && x <= w - ri + 0.01 && y <= h - ri + 0.01
-        && rings.every(([cx, cy, d]) => Math.hypot(x - cx, y - cy) >= d - 0.01));
+        && rings.every(([cx, cy, d]) => Math.hypot(x - cx, y - cy) >= d - 0.01))
+        .sort((a, b) => a[1] - b[1]); // highest free spot first, away from the card below
     };
     const next = (i) => {
       if (i === r.length) return true;

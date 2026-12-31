@@ -160,9 +160,10 @@ ul, ol { list-style: none; }
 .family .buddy.pink { width: calc(var(--grown) * .62); left: 50%; margin-left: calc(var(--grown) * -.31); bottom: 62px; }
 
 /* The detective leans over the bottom of the grid */
-.inspect .viz { margin-top: auto; margin-bottom: 84px; }
+.inspect .viz { margin-top: auto; margin-bottom: 126px; }
+.inspect .buddy { width: 184px; height: 146px; }
 .inspect .grid { max-width: 330px; }
-.inspect .spark { display: none; }
+.inspect .spark, .bubbles ~ .cloudy .spark { display: none; }
 .inspect .legend { margin: 16px 0; }
 .inspect .cloudy { z-index: 2; }
 .spark { position: absolute; width: 22px; height: 22px; color: #ff8a4c; }
@@ -205,7 +206,7 @@ ul, ol { list-style: none; }
 .dense .row small { font-size: 12px; line-height: 1.25; }
 
 /* Bubbles */
-.bubbles { flex: 1; min-height: 0; margin-bottom: 84px; }
+.bubbles { flex: 1; min-height: 0; margin-bottom: 128px; }
 .bubbles li {
   position: absolute; width: var(--d); height: var(--d); padding: 0 calc(var(--d) * .09); border-radius: 50%;
   display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center;
@@ -282,10 +283,11 @@ ul, ol { list-style: none; }
   .trip { --tile: 84px; --step: 94px; --floor: 40px; --rider: 138px; }
   .trip .puffs { height: 54px; }
   .family { --grown: 142px; }
-  .inspect .viz { margin-bottom: 58px; }
+  .inspect .viz { margin-bottom: 92px; }
+  .inspect .buddy { width: 142px; height: 112px; }
   .inspect .grid { max-width: 264px; }
   .inspect .legend { margin: 12px 0; }
-  .bubbles { margin-bottom: 60px; }
+  .bubbles { margin-bottom: 88px; }
   .month { padding-top: 21px; border-radius: 16px; }
   .month b { font-size: 16px; }
   .month i { height: 24px; }
@@ -301,7 +303,9 @@ ul, ol { list-style: none; }
   .family .buddy { bottom: 40px; }
   .family .buddy.lilac { bottom: 46px; }
   .family .buddy.pink { bottom: 42px; }
-  .inspect .grid { max-width: 184px; }
+  .inspect .viz { margin-bottom: 60px; }
+  .inspect .buddy { width: 120px; height: 95px; }
+  .inspect .grid { max-width: 176px; }
   .dense .viz { margin-top: 10px; padding: 4px 16px; }
   .dense .row { padding: 0; gap: 0 14px; }
   .dense .row .n, .dense .row .num { font-size: 14px; line-height: 1.2; }
