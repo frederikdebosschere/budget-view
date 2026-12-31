@@ -1,0 +1,458 @@
+"use strict";
+
+// 2026 in review: a tap-through story over the same encrypted data.json the
+// main viewer reads. This repo is public, so no amount, merchant or category
+// may be written here; every figure is worked out after decryption.
+
+const YEAR = "2026";
+const STORAGE_KEY = "budget-view-passphrase"; // shared with ../app.js
+const DATA_URL = "../data.json";
+const SMALL = 15;
+const SLIDE_MS = 9000;
+
+const euro = new Intl.NumberFormat("nl-BE", { style: "currency", currency: "EUR", maximumFractionDigits: 0 });
+const money = (v) => euro.format(v);
+const sum = (list) => list.reduce((s, t) => s + t.amount, 0);
+const percent = (part, whole) => (whole > 0 ? Math.round((part / whole) * 100) : 0) + "%";
+
+function median(values) {
+  const s = [...values].sort((a, b) => a - b);
+  const mid = s.length >> 1;
+  return s.length % 2 ? s[mid] : (s[mid - 1] + s[mid]) / 2;
+}
+
+function groupBy(list, key) {
+  const m = new Map();
+  for (const t of list) {
+    const k = key(t);
+    if (!m.has(k)) m.set(k, []);
+    m.get(k).push(t);
+  }
+  return m;
+}
+
+const monthName = (ym, style = "long") =>
+  new Date(`${ym}-15T12:00:00Z`).toLocaleDateString("en-GB", { month: style, timeZone: "UTC" });
+
+// ---------------------------------------------------------------------------
+// Decryption: keep in step with ../app.js and SnapshotCrypto.swift (INV-20).
+// ---------------------------------------------------------------------------
+
+function b64ToBytes(b64) {
+  return Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+}
+
+function validateEnvelope(env) {
+  if (!env || env.v !== 1 || env.kdf !== "PBKDF2-SHA256") throw new Error("Unsupported data. Update the viewer.");
+  if (!Number.isInteger(env.iterations) || env.iterations < 100000 || env.iterations > 5000000) {
+    throw new Error("Published data has an unsafe iteration count.");
+  }
+  for (const k of ["salt", "nonce", "ct"]) {
+    if (typeof env[k] !== "string" || !env[k]) throw new Error(`Published data is missing ${k}.`);
+  }
+  if (b64ToBytes(env.salt).length < 16 || b64ToBytes(env.nonce).length !== 12) {
+    throw new Error("Published data has a bad salt or nonce.");
+  }
+}
+
+async function decryptEnvelope(env, passphrase) {
+  validateEnvelope(env);
+  const base = await crypto.subtle.importKey("raw", new TextEncoder().encode(passphrase), "PBKDF2", false, ["deriveKey"]);
+  const key = await crypto.subtle.deriveKey(
+    { name: "PBKDF2", salt: b64ToBytes(env.salt), iterations: env.iterations, hash: "SHA-256" },
+    base, { name: "AES-GCM", length: 256 }, false, ["decrypt"]
+  );
+  const plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv: b64ToBytes(env.nonce) }, key, b64ToBytes(env.ct));
+  return JSON.parse(new TextDecoder().decode(plain));
+}
+
+// ---------------------------------------------------------------------------
+// Analysis: totals follow budget months, like the app.
+// ---------------------------------------------------------------------------
+
+function analyse(data) {
+  const cats = new Map(data.categories.map((c) => [c.id, c]));
+  const catName = (id) => cats.get(id)?.name ?? "Uncategorised";
+  const all = data.transactions.filter((t) => t.budgetMonth.startsWith(YEAR));
+  const expenses = all.filter((t) => t.type === "expense");
+  if (!expenses.length) throw new Error(`No ${YEAR} expenses in the published data.`);
+  const months = [...new Set(all.map((t) => t.budgetMonth))].sort();
+  const inMonths = (list) => months.map((m) => sum(list.filter((t) => t.budgetMonth === m)));
+
+  const income = sum(all.filter((t) => t.type === "income"));
+  const spent = sum(expenses);
+  const savings = all.filter((t) => t.type === "savings");
+  const direction = (t) => cats.get(t.mainCategoryID)?.direction;
+  // "out" is named from the current account: money out of it is money saved.
+  const saved = sum(savings.filter((t) => direction(t) === "out")) - sum(savings.filter((t) => direction(t) === "in"));
+
+  const categories = [...groupBy(expenses, (t) => t.mainCategoryID ?? "")]
+    .map(([id, list]) => ({ id, name: catName(id), color: cats.get(id)?.color ?? "#93979f", total: sum(list), list }))
+    .sort((a, b) => b.total - a.total);
+
+  const topSubs = [...groupBy(categories[0].list.filter((t) => t.subCategoryID), (t) => t.subCategoryID)]
+    .map(([id, list]) => ({
+      name: cats.get(categories[0].id)?.subcategories.find((s) => s.id === id)?.name,
+      total: sum(list),
+    }))
+    .filter((s) => s.name)
+    .sort((a, b) => b.total - a.total);
+
+  const perMonth = inMonths(expenses);
+  const typical = median(perMonth);
+  const odd = perMonth.reduce((best, v, i) => (Math.abs(v - typical) > Math.abs(perMonth[best] - typical) ? i : best), 0);
+  const causes = categories
+    .map((c) => {
+      const values = inMonths(c.list);
+      return { name: c.name, total: values[odd], extra: values[odd] - median(values) };
+    })
+    .sort((a, b) => b.extra - a.extra);
+  const cause = perMonth[odd] > typical && causes[0].extra > 0 ? causes[0] : null;
+  const withdrawn = sum(savings.filter((t) => direction(t) === "in" && t.budgetMonth === months[odd]));
+
+  // Labels look like "Shop — City"; spelling and city vary, so the part before
+  // the dash, ignoring case, is the closest thing to one place.
+  const placeName = (t) => t.description.split(" — ")[0].trim();
+  const places = [...groupBy(expenses, (t) => placeName(t).toLowerCase()).values()].map((list) => ({
+    name: placeName(list[0]),
+    visits: list.length,
+    total: sum(list),
+    months: new Set(list.map((t) => t.budgetMonth)).size,
+    list,
+  }));
+  const regulars = [...places].sort((a, b) => b.visits - a.visits).slice(0, 5);
+  // Something paid in three or more months is a bill, not a big purchase.
+  const biggest = places
+    .filter((p) => p.months < 3)
+    .flatMap((p) => p.list.map((t) => ({ name: p.name, amount: t.amount, date: t.date, category: catName(t.mainCategoryID) })))
+    .sort((a, b) => b.amount - a.amount)
+    .slice(0, 5);
+
+  const weekdays = Array(7).fill(0);
+  for (const t of expenses) weekdays[(new Date(`${t.date}T12:00:00Z`).getUTCDay() + 6) % 7]++;
+
+  const small = expenses.filter((t) => t.amount < SMALL);
+  return {
+    months, income, spent, saved, categories, topSub: topSubs[0], perMonth, typical, odd, cause, withdrawn,
+    regulars, biggest, weekdays, count: expenses.length, uncategorised: all.filter((t) => !t.mainCategoryID).length,
+    small: { count: small.length, total: sum(small) }, generatedAt: data.generatedAt,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Building blocks. Text only ever goes in as text (INV-35).
+// ---------------------------------------------------------------------------
+
+function el(tag, cls, ...children) {
+  const n = document.createElement(tag);
+  if (cls) n.className = cls;
+  n.append(...children.filter((c) => c != null));
+  return n;
+}
+
+const SVG = "http://www.w3.org/2000/svg";
+function svg(tag, attrs, ...children) {
+  const n = document.createElementNS(SVG, tag);
+  for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v);
+  n.append(...children);
+  return n;
+}
+const use = (id, cls) => svg("svg", { class: cls, "aria-hidden": "true" }, svg("use", { href: `#${id}` }));
+const strong = (text) => el("strong", "num", text);
+
+const FACES = {
+  happy: ["M74 112c5-15 23-15 28 0M138 112c5-15 23-15 28 0", "M99 128c14 5 28 5 42 0 0 38-42 38-42 0Z", "M107 149c8-8 18-8 26 0-6 9-20 9-26 0Z"],
+  wow: ["M88 100v10M152 100v10", "M120 124c18 0 18 34 0 34s-18-34 0-34Z", "M111 149c5-5 13-5 18 0-4 10-14 10-18 0Z"],
+  wink: ["M74 112c5-15 23-15 28 0M140 107h24", "M103 130c12 4 24 4 36-2-2 30-34 32-36 2Z", "M111 147c6-6 14-7 21-3-5 9-16 10-21 3Z"],
+};
+
+function card(face) {
+  const [eyes, mouth, tongue] = FACES[face];
+  return svg("svg", { class: "buddy", viewBox: "0 0 240 190", "aria-hidden": "true" },
+    svg("g", { transform: "rotate(-6 120 100)" },
+      svg("use", { href: "#card" }),
+      svg("g", { transform: "translate(0 -10)" },
+        svg("path", { class: "face", d: eyes }),
+        svg("path", { class: "mouth", d: mouth }),
+        svg("path", { class: "tongue", d: tongue }))));
+}
+
+function slide(sky, face, title, ...content) {
+  const s = el("section", `slide sky-${sky}`);
+  s.setAttribute("aria-roledescription", "slide");
+  s.append(el("h2", "", title), ...content.filter(Boolean),
+    el("div", "cloudy", use("spark", "spark"), use("spark", "spark two"), card(face), use("puffs", "puffs")));
+  return s;
+}
+
+const lead = (...parts) => el("p", "lead", ...parts);
+
+function sized(cls, prop, ratio, color) {
+  const b = el("b", cls);
+  b.style[prop] = `${Math.max(ratio * 100, 1.5)}%`;
+  if (color) b.style.background = color;
+  return b;
+}
+
+function columns(items) {
+  const max = Math.max(...items.map((i) => i.value));
+  const wrap = el("div", "viz cols");
+  wrap.setAttribute("role", "img");
+  wrap.setAttribute("aria-label", items.map((i) => `${i.label} ${i.text}`).join(", "));
+  for (const i of items) {
+    const bar = el("b");
+    bar.style.flex = `0 1 ${(i.value / max) * 82}%`;
+    wrap.append(el("div", i.hot ? "hot" : "", el("span", "num", i.text), bar, el("span", "", i.label)));
+  }
+  return wrap;
+}
+
+function rows(items) {
+  return el("ol", "viz card", ...items.map((i) =>
+    el("li", "row", el("span", "n", i.name), el("span", "num", i.value), i.note && el("small", "", i.note), i.meter)));
+}
+
+// One hundred cells share the income out; largest remainders get the leftovers.
+function rectangle(a) {
+  const top = a.categories.slice(0, 5);
+  const parts = top.map((c) => ({ name: c.name, color: c.color, total: c.total }));
+  const rest = a.spent - sum(top.map((c) => ({ amount: c.total })));
+  if (rest > 0) parts.push({ name: "Everything else", color: "#a4a7ae", total: rest });
+  if (a.income > a.spent) parts.push({ name: "Not spent", color: "", total: a.income - a.spent });
+  const whole = parts.reduce((s, p) => s + p.total, 0);
+  for (const p of parts) {
+    p.exact = (p.total / whole) * 100;
+    p.cells = Math.floor(p.exact);
+  }
+  const missing = 100 - parts.reduce((s, p) => s + p.cells, 0);
+  [...parts].sort((x, y) => y.exact % 1 - x.exact % 1).slice(0, missing).forEach((p) => p.cells++);
+
+  const grid = el("div", "grid");
+  grid.setAttribute("aria-hidden", "true");
+  for (const p of parts) {
+    for (let i = 0; i < p.cells; i++) {
+      const cell = el("i");
+      cell.style.background = p.color;
+      cell.style.setProperty("--i", grid.childElementCount);
+      grid.append(cell);
+    }
+  }
+  const legend = el("ul", "legend", ...parts.map((p) => {
+    const dot = el("span", p.color ? "dot" : "dot kept");
+    dot.style.background = p.color;
+    return el("li", "", dot, el("span", "n", p.name), el("span", "num", money(p.total)));
+  }));
+  return el("div", "viz", grid, legend);
+}
+
+function compare(label, part, whole) {
+  return el("div", "", `${label}: ${percent(part, whole)}`, el("div", "track", sized("", "width", part / whole)));
+}
+
+// ---------------------------------------------------------------------------
+// The story
+// ---------------------------------------------------------------------------
+
+function buildSlides(a) {
+  const span = `${monthName(a.months[0])} to ${monthName(a.months.at(-1))}`;
+  const topThree = a.categories.slice(0, 3);
+  const topShare = percent(topThree.reduce((s, c) => s + c.total, 0), a.spent);
+  const oddName = monthName(a.months[a.odd]);
+  const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+  const LONG = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+  const busiest = a.weekdays.indexOf(Math.max(...a.weekdays));
+
+  const cover = slide("blue", "happy", `Our ${YEAR}`, lead(`Where the money went, ${span}.`));
+  cover.classList.add("cover");
+
+  const flow = slide("lilac", "happy", `${money(a.income)} in, ${money(a.spent)} out`,
+    lead("On balance, ", strong(money(Math.abs(a.saved))), a.saved >= 0 ? " moved into savings." : " came out of savings."),
+    rectangle(a));
+
+  const where = slide("blue", "wink", `${topShare} went to three things`,
+    a.topSub && lead(`${a.topSub.name} alone was `, strong(money(a.topSub.total)), "."),
+    rows(a.categories.slice(0, 5).map((c) => ({
+      name: c.name, value: money(c.total),
+      meter: el("div", "meter", sized("", "width", c.total / a.categories[0].total, c.color)),
+    }))));
+
+  const oddLead = lead("A typical month cost ", strong(money(a.typical)), `. ${oddName} cost `, strong(money(a.perMonth[a.odd])), ".");
+  if (a.cause) oddLead.append(` The main reason: ${a.cause.name}, `, strong(money(a.cause.total)), ".");
+  if (a.cause && Math.abs(a.withdrawn - a.cause.total) < 1) oddLead.append(" The same amount came out of savings.");
+  const odd = slide("peach", "wow", `${oddName} was the odd one out`, oddLead,
+    columns(a.months.map((m, i) => ({
+      label: monthName(m, "short").slice(0, 3), value: a.perMonth[i],
+      text: (a.perMonth[i] / 1000).toLocaleString("nl-BE", { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + "k",
+      hot: i === a.odd,
+    }))));
+
+  const small = slide("sun", "wow", "The small stuff added up",
+    lead(strong(String(a.small.count)), ` payments under ${money(SMALL)} came to`),
+    el("p", "viz huge", money(a.small.total)),
+    el("div", "viz compare",
+      compare("Share of all payments", a.small.count, a.count),
+      compare("Share of the money", a.small.total, a.spent)));
+
+  const regulars = slide("mint", "wink", "We kept coming back",
+    lead("The names that showed up most often."),
+    rows(a.regulars.map((p) => ({ name: p.name, value: `${p.visits}×`, note: `${money(p.total)} in total` }))));
+
+  const biggest = slide("lilac", "wow", "The big ones",
+    lead("Largest single payments, regular bills left out."),
+    rows(a.biggest.map((t) => ({
+      name: t.name, value: money(t.amount),
+      note: `${t.category}, ${+t.date.slice(8)} ${monthName(t.date.slice(0, 7))}`,
+    }))));
+
+  const week = slide("blue", "happy", `${LONG[busiest]} is spending day`,
+    lead(strong(String(a.weekdays[busiest])), ` of our ${a.count} payments happened on a ${LONG[busiest]}.`),
+    columns(a.weekdays.map((n, i) => ({ label: DAYS[i], value: n, text: String(n), hot: i === busiest }))));
+
+  const replay = el("button", "pill", "Watch again");
+  replay.type = "button";
+  replay.addEventListener("click", () => go(0));
+  const home = el("a", "pill light", "Open the budget");
+  home.href = "../";
+  const stamp = a.generatedAt
+    ? new Date(a.generatedAt).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" }) : null;
+  const end = slide("blue", "happy", `That was ${YEAR}`,
+    lead("On to the next one."),
+    el("div", "actions", replay, home),
+    stamp && el("p", "note", `Data from ${stamp}${a.uncategorised ? `, ${a.uncategorised} payments still unlabelled` : ""}.`));
+  end.classList.add("cover");
+
+  return [cover, flow, where, odd, small, regulars, biggest, week, end];
+}
+
+// ---------------------------------------------------------------------------
+// Player: tap right or left, swipe, hold to pause, arrows and space.
+// ---------------------------------------------------------------------------
+
+const $ = (id) => document.getElementById(id);
+let slides = [];
+let fills = [];
+let current = 0;
+let elapsed = 0;
+let last = 0;
+let paused = false;
+let held = false;
+
+function go(i) {
+  current = Math.min(Math.max(i, 0), slides.length - 1);
+  elapsed = 0;
+  slides.forEach((s, n) => {
+    s.classList.toggle("on", n === current);
+    s.inert = n !== current;
+  });
+  paint();
+}
+
+function paint() {
+  fills.forEach((f, n) => {
+    const done = n < current ? 1 : n > current ? 0 : current === slides.length - 1 ? 1 : elapsed / SLIDE_MS;
+    f.style.transform = `scaleX(${done})`;
+  });
+}
+
+function setPaused(on) {
+  paused = on;
+  $("story").classList.toggle("paused", on);
+  $("pause").setAttribute("aria-label", on ? "Play" : "Pause");
+}
+
+function tick(now) {
+  const step = Math.min(now - last, 100);
+  last = now;
+  if (!paused && !held && current < slides.length - 1) {
+    elapsed += step;
+    if (elapsed >= SLIDE_MS) go(current + 1);
+    else paint();
+  }
+  requestAnimationFrame(tick);
+}
+
+function wirePlayer() {
+  const story = $("story");
+  let start = null;
+  story.addEventListener("pointerdown", (e) => {
+    if (e.target.closest("a, button")) return;
+    start = { x: e.clientX, y: e.clientY, at: performance.now() };
+    held = true;
+  });
+  window.addEventListener("pointerup", (e) => {
+    held = false;
+    if (!start) return;
+    const dx = e.clientX - start.x;
+    const dy = e.clientY - start.y;
+    const quick = performance.now() - start.at < 300;
+    start = null;
+    if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy)) return go(current + (dx < 0 ? 1 : -1));
+    if (!quick || Math.hypot(dx, dy) > 12) return;
+    const box = story.getBoundingClientRect();
+    go(current + (e.clientX - box.left < box.width * 0.3 ? -1 : 1));
+  });
+  window.addEventListener("pointercancel", () => { held = false; start = null; });
+  story.addEventListener("contextmenu", (e) => e.preventDefault());
+  $("pause").addEventListener("click", () => setPaused(!paused));
+  $("prev").addEventListener("click", () => go(current - 1));
+  $("next").addEventListener("click", () => go(current + 1));
+  window.addEventListener("keydown", (e) => {
+    if (e.key === "ArrowRight") go(current + 1);
+    else if (e.key === "ArrowLeft") go(current - 1);
+    else if (e.key === " " && !e.target.closest("a, button")) { e.preventDefault(); setPaused(!paused); }
+  });
+}
+
+function startStory(data) {
+  slides = buildSlides(analyse(data));
+  $("slides").replaceChildren(...slides);
+  fills = slides.map(() => el("b"));
+  $("bars").replaceChildren(...fills.map((f) => el("i", "", f)));
+  $("lock").hidden = true;
+  $("story").hidden = false;
+  wirePlayer();
+  setPaused(matchMedia("(prefers-reduced-motion: reduce)").matches);
+  go(0);
+  last = performance.now();
+  requestAnimationFrame(tick);
+}
+
+// ---------------------------------------------------------------------------
+// Boot
+// ---------------------------------------------------------------------------
+
+async function unlock(passphrase, remember) {
+  const res = await fetch(`${DATA_URL}?t=${Date.now()}`, { cache: "no-store" });
+  if (!res.ok) throw new Error(`Could not load the data (${res.status}).`);
+  const data = await decryptEnvelope(await res.json(), passphrase);
+  if (remember) localStorage.setItem(STORAGE_KEY, passphrase);
+  startStory(data);
+}
+
+const explain = (err) => (err.name === "OperationError" ? "That passphrase doesn't work." : err.message);
+
+function showLock(message) {
+  $("lock").hidden = false;
+  $("lock-error").textContent = message ?? "";
+  $("lock-error").hidden = !message;
+}
+
+function boot() {
+  $("lock-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const button = e.target.querySelector("button");
+    button.disabled = true;
+    try {
+      await unlock($("passphrase").value, $("remember").checked);
+    } catch (err) {
+      showLock(explain(err));
+    } finally {
+      button.disabled = false;
+    }
+  });
+  const stored = localStorage.getItem(STORAGE_KEY);
+  if (stored) unlock(stored, false).catch((err) => showLock(explain(err)));
+  else showLock();
+}
+
+boot();

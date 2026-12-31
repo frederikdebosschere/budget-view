@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="color-scheme" content="light" />
+  <meta name="theme-color" content="#d6ecff" />
+  <meta name="robots" content="noindex" />
+  <!-- Same policy as the main viewer: no inline script or style, no innerHTML. -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'" />
+  <title>2026 in Review</title>
+  <link rel="stylesheet" href="review.css" />
+  <script src="review.js" defer></script>
+</head>
+<body>
+  <svg class="defs" aria-hidden="true" width="0" height="0">
+    <symbol id="card" viewBox="0 0 240 190">
+      <rect class="c-shade" x="12" y="36" width="216" height="140" rx="24" />
+      <rect class="c-body" x="12" y="26" width="216" height="140" rx="24" />
+      <path class="c-shine" d="M150 26h46L112 166H66Z" />
+      <rect class="c-chip" x="32" y="44" width="38" height="29" rx="7" />
+      <path class="c-lines" d="M32 58.500h12M58 58.500h12M44 44v29M58 44v29" />
+      <path class="c-waves" d="M184 50c5 5 5 13 0 18M193 44c8 8 8 22 0 30M202 38c12 12 12 30 0 42" />
+    </symbol>
+    <symbol id="puffs" viewBox="0 0 430 120" preserveAspectRatio="none">
+      <path fill="#fff" d="M0 120V52c28-26 74-24 98 6 22-30 78-34 104 0 24-22 66-20 86 6 30-34 104-34 142-4v60Z" />
+    </symbol>
+    <symbol id="spark" viewBox="0 0 24 24">
+      <path fill="currentColor" d="M12 0c1.600 7.200 4.800 10.400 12 12-7.200 1.600-10.400 4.800-12 12-1.600-7.200-4.800-10.400-12-12C7.200 10.400 10.400 7.200 12 0Z" />
+    </symbol>
+  </svg>
+
+  <main id="lock" class="phone lock" hidden>
+    <form id="lock-form">
+      <h1>2026 in review</h1>
+      <p>Same passphrase as the budget viewer.</p>
+      <label class="sr" for="passphrase">Passphrase</label>
+      <input id="passphrase" type="password" autocomplete="current-password" placeholder="Passphrase" />
+      <label class="remember"><input id="remember" type="checkbox" checked /> Remember on this device</label>
+      <button class="pill" type="submit">Open</button>
+      <p id="lock-error" class="error" role="alert" hidden></p>
+    </form>
+  </main>
+
+  <main id="story" class="phone" aria-roledescription="carousel" aria-label="2026 in review" hidden>
+    <div class="chrome">
+      <div id="bars" class="bars" aria-hidden="true"></div>
+      <button id="pause" class="round" type="button" aria-label="Pause">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path class="i-pause" d="M8 5v14M16 5v14" /><path class="i-play" d="M8 5l11 7-11 7Z" /></svg>
+      </button>
+    </div>
+    <div id="slides"></div>
+    <button id="prev" class="sr" type="button">Previous</button>
+    <button id="next" class="sr" type="button">Next</button>
+  </main>
+</body>
+</html>
