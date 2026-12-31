@@ -66,6 +66,33 @@ async function decryptEnvelope(env, passphrase) {
   return JSON.parse(new TextDecoder().decode(plain));
 }
 
+// Friendlier names for some places. names.json is encrypted with the id of one
+// of the categories, which only the unlocked data contains; without a match the
+// story simply shows the names as published.
+async function loadNames(categories) {
+  const res = await fetch("names.json", { cache: "no-store" });
+  if (!res.ok) return [];
+  const file = await res.json();
+  for (const { id } of categories) {
+    const raw = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`review-names:${id.toUpperCase()}`));
+    const key = await crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["decrypt"]);
+    try {
+      const plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv: b64ToBytes(file.iv) }, key, b64ToBytes(file.ct));
+      return JSON.parse(new TextDecoder().decode(plain));
+    } catch { /* not this category */ }
+  }
+  return [];
+}
+
+function applyNames(data, rules) {
+  const rename = (t) => {
+    const label = t.description.toLowerCase();
+    const rule = rules.find((r) => label.startsWith(r.starts));
+    return rule ? { ...t, description: rule.name } : t;
+  };
+  return { ...data, transactions: data.transactions.map(rename) };
+}
+
 // ---------------------------------------------------------------------------
 // Analysis: totals follow budget months, like the app.
 // ---------------------------------------------------------------------------
@@ -125,7 +152,7 @@ function analyse(data) {
     category: describe([...groupBy(list, (t) => t.mainCategoryID)].sort((a, b) => b[1].length - a[1].length)[0][0]),
     list,
   }));
-  const regulars = [...places].sort((a, b) => b.visits - a.visits).slice(0, 5);
+  const regulars = [...places].sort((a, b) => b.visits - a.visits).slice(0, 10);
   // Something paid in three or more months is a bill, not a big purchase.
   const biggest = places
     .filter((p) => p.months < 3)
@@ -179,29 +206,72 @@ function glyph(cat) {
 }
 const tag = (cat) => el("span", "tag", glyph(cat), cat.name);
 
-const FACES = {
-  happy: ["M74 112c5-15 23-15 28 0M138 112c5-15 23-15 28 0", "M99 128c14 5 28 5 42 0 0 38-42 38-42 0Z", "M107 149c8-8 18-8 26 0-6 9-20 9-26 0Z"],
-  wow: ["M88 100v10M152 100v10", "M120 124c18 0 18 34 0 34s-18-34 0-34Z", "M111 149c5-5 13-5 18 0-4 10-14 10-18 0Z"],
-  wink: ["M74 112c5-15 23-15 28 0M140 107h24", "M103 130c12 4 24 4 36-2-2 30-34 32-36 2Z", "M111 147c6-6 14-7 21-3-5 9-16 10-21 3Z"],
+const path = (cls, d) => svg("path", { class: cls, d });
+const dot = (cls, cx, cy, r) => svg("circle", { class: cls, cx, cy, r });
+const HEART = "c-20-12-17-28-8-28 5 0 8 4 8 7 0-3 3-7 8-7 9 0 12 16-8 28Z";
+const smile = () => [path("mouth", "M99 128c14 5 28 5 42 0 0 38-42 38-42 0Z"), path("tongue", "M107 149c8-8 18-8 26 0-6 9-20 9-26 0Z")];
+const happy = () => path("face", "M74 112c5-15 23-15 28 0M138 112c5-15 23-15 28 0");
+
+// Each look is a face, plus props drawn around the card. Coordinates are the
+// card's own 240 by 190 box; props may stick out of it.
+const LOOKS = {
+  happy: () => ({ face: [happy(), ...smile()] }),
+  wow: () => ({
+    face: [path("face", "M88 100v10M152 100v10"), path("mouth", "M120 124c18 0 18 34 0 34s-18-34 0-34Z"),
+      path("tongue", "M111 149c5-5 13-5 18 0-4 10-14 10-18 0Z")],
+  }),
+  traveller: () => ({
+    face: [happy(), ...smile()],
+    behind: [path("leg one", "M88 168v32h-13"), path("leg two", "M150 168v32h-13")],
+  }),
+  detective: () => ({
+    face: [dot("white", 86, 106, 17), dot("white", 152, 106, 17), dot("mouth", 79, 100, 8), dot("mouth", 145, 100, 8),
+      path("face", "M106 142c8 6 18 6 26-2")],
+    front: [svg("g", { class: "lens" }, path("handle", "M10 44l30 42"), dot("glass", -14, 8, 40),
+      path("glint", "M-38 4c2-12 10-20 22-22"), dot("c-body", 42, 88, 15))],
+  }),
+  baby: () => ({
+    face: [dot("mouth", 86, 108, 12), dot("mouth", 154, 108, 12), dot("white", 82, 103, 4), dot("white", 150, 103, 4),
+      path("lash", "M72 100l-9-6M76 94l-6-9M168 100l9-6M164 94l6-9"), dot("cheek", 62, 130, 11), dot("cheek", 178, 130, 11),
+      path("face", "M106 132c8 10 20 10 28 0")],
+    front: [path("bow", "M120 24C98-6 72 0 78 24s22 24 42 0ZM120 24c22-30 48-24 42 0s-22 24-42 0Z"), dot("bow-knot", 120, 24, 10)],
+  }),
+  cool: () => ({
+    face: [path("shades", "M62 94h50c2 26-6 36-24 36S62 120 62 94ZM128 94h50c0 26-8 36-26 36s-26-10-24-36Z"),
+      path("face", "M58 95h124"), path("glint", "M74 104l8 12M140 104l8 12"), path("face", "M104 146c12 8 26 6 34-6")],
+  }),
+  inlove: () => ({ face: [path("heart", `M88 124${HEART}`), path("heart", `M152 124${HEART}`), ...smile()] }),
+  coffee: () => ({
+    face: [happy(), path("face", "M108 136c7 8 17 8 24 0")],
+    front: [svg("g", { class: "mug" }, path("steam", "M-22 78c-8-10 8-16 0-28M2 78c-8-10 8-16 0-28"),
+      path("mug-ear", "M-34 104c-22-4-22 28 0 24"), path("mug-cup", "M-36 92h52v32c0 14-8 22-20 22h-12c-12 0-20-8-20-22Z"),
+      path("mug-top", "M-30 98h40"), dot("c-body", 20, 122, 14))],
+  }),
 };
 
-function card(face) {
-  const [eyes, mouth, tongue] = FACES[face];
-  return svg("svg", { class: "buddy", viewBox: "0 0 240 190", "aria-hidden": "true" },
+function card(look, tone = "") {
+  const { face, behind = [], front = [] } = LOOKS[look]();
+  return svg("svg", { class: `buddy ${look} ${tone}`, viewBox: "0 0 240 190", "aria-hidden": "true" },
     svg("g", { transform: "rotate(-6 120 100)" },
-      svg("use", { href: "#card" }),
-      svg("g", { transform: "translate(0 -10)" },
-        svg("path", { class: "face", d: eyes }),
-        svg("path", { class: "mouth", d: mouth }),
-        svg("path", { class: "tongue", d: tongue }))));
+      ...behind, svg("use", { href: "#card" }), svg("g", { transform: "translate(0 -10)" }, ...face), ...front));
 }
 
-function slide(sky, face, title, ...content) {
+function slide(sky, avatar, title, ...content) {
   const s = el("section", `slide sky-${sky}`);
   s.setAttribute("aria-roledescription", "slide");
   s.append(el("h2", "", title), ...content.filter(Boolean),
-    el("div", "cloudy", use("spark", "spark"), use("spark", "spark two"), card(face), use("puffs", "puffs")));
+    el("div", "cloudy", use("spark", "spark"), use("spark", "spark two"), ...[avatar].flat(), use("puffs", "puffs")));
   return s;
+}
+
+// The card hops from the first month to the last while the cover is up.
+function journey(months) {
+  const strip = el("div", "months", ...months.map((m) => el("div", "month", el("b", "", monthName(m, "short").slice(0, 3)), el("i"))));
+  strip.style.setProperty("--n", months.length);
+  const rider = card("traveller");
+  rider.style.setProperty("--n", months.length);
+  strip.setAttribute("aria-hidden", "true");
+  return [strip, rider];
 }
 
 const lead = (...parts) => el("p", "lead", ...parts);
@@ -258,7 +328,75 @@ function rectangle(a) {
   }
   const legend = el("ul", "legend", ...parts.map((p) =>
     el("li", "", glyph(p), el("span", "n", p.name), el("span", "num", money(p.total)))));
-  return el("div", "viz", grid, legend);
+  return el("div", "viz", legend, grid);
+}
+
+// Largest scale at which every circle fits: try spots touching two walls or
+// neighbours, biggest circle first, and shrink until a full set works.
+function pack(w, h, radii, gap = 6) {
+  const place = (r) => {
+    const done = [];
+    let budget = 400;
+    const spots = (ri) => {
+      const xs = [ri, w - ri], ys = [ri, h - ri];
+      const out = xs.flatMap((x) => ys.map((y) => [x, y]));
+      const rings = done.map(([x, y, rj]) => [x, y, rj + ri + gap]);
+      rings.forEach(([cx, cy, d], i) => {
+        for (const x of xs) {
+          const s = d * d - (x - cx) ** 2;
+          if (s >= 0) out.push([x, cy + Math.sqrt(s)], [x, cy - Math.sqrt(s)]);
+        }
+        for (const y of ys) {
+          const s = d * d - (y - cy) ** 2;
+          if (s >= 0) out.push([cx + Math.sqrt(s), y], [cx - Math.sqrt(s), y]);
+        }
+        for (const [ox, oy, e] of rings.slice(i + 1)) {
+          const D = Math.hypot(ox - cx, oy - cy), along = (d * d - e * e + D * D) / (2 * D), s = d * d - along * along;
+          if (s < 0) continue;
+          const ux = (ox - cx) / D, uy = (oy - cy) / D, off = Math.sqrt(s);
+          out.push([cx + ux * along - uy * off, cy + uy * along + ux * off], [cx + ux * along + uy * off, cy + uy * along - ux * off]);
+        }
+      });
+      return out.filter(([x, y]) => x >= ri - 0.01 && y >= ri - 0.01 && x <= w - ri + 0.01 && y <= h - ri + 0.01
+        && rings.every(([cx, cy, d]) => Math.hypot(x - cx, y - cy) >= d - 0.01));
+    };
+    const next = (i) => {
+      if (i === r.length) return true;
+      for (const [x, y] of i ? spots(r[i]) : [[r[0], r[0]]]) {
+        if (--budget < 0) return false;
+        done.push([x, y, r[i]]);
+        if (next(i + 1)) return true;
+        done.pop();
+      }
+      return false;
+    };
+    return next(0) ? done : null;
+  };
+  for (let scale = Math.min(w, h) / 2 / radii[0]; scale * radii[0] > 4; scale *= 0.97) {
+    const found = place(radii.map((r) => r * scale));
+    if (found) return found;
+  }
+  return null;
+}
+
+// Area, not width, follows the amount.
+function bubbles(items) {
+  const list = el("ol", "viz bubbles", ...items.map((t) => {
+    const b = el("li", "", glyph(t.category), el("span", "n", t.name), el("strong", "num", money(t.amount)), el("small", "", t.when));
+    b.style.setProperty("--tint", t.category.color);
+    return b;
+  }));
+  new ResizeObserver(() => {
+    const spots = pack(list.clientWidth, list.clientHeight, items.map((t) => Math.sqrt(t.amount)));
+    spots?.forEach(([x, y, r], i) => {
+      const b = list.children[i];
+      b.style.left = `${x - r}px`;
+      b.style.top = `${y - r}px`;
+      b.style.setProperty("--d", `${2 * r}px`);
+      b.classList.toggle("tiny", r < 50);
+    });
+  }).observe(list);
+  return list;
 }
 
 function compare(label, part, whole) {
@@ -278,14 +416,15 @@ function buildSlides(a) {
   const LONG = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
   const busiest = a.weekdays.indexOf(Math.max(...a.weekdays));
 
-  const cover = slide("blue", "happy", `Our ${YEAR}`, lead(`Where the money went, ${span}.`));
-  cover.classList.add("cover");
+  const cover = slide("blue", journey(a.months), "Where our money went", lead(`${span} ${YEAR}`));
+  cover.classList.add("cover", "trip");
 
-  const flow = slide("lilac", "happy", `${money(a.income)} in, ${money(a.spent)} out`,
+  const flow = slide("lilac", card("detective"), `${money(a.income)} in, ${money(a.spent)} out`,
     lead("On balance, ", strong(money(Math.abs(a.saved))), a.saved >= 0 ? " moved into savings." : " came out of savings."),
     rectangle(a));
+  flow.classList.add("inspect");
 
-  const where = slide("blue", "wink", `${topShare} went to three things`,
+  const where = slide("blue", card("baby", "pink"), `${topShare} went to three things`,
     a.topSub && lead(tag(a.topSub), " alone was ", strong(money(a.topSub.total)), "."),
     rows(a.categories.slice(0, 5).map((c) => ({
       name: tag(c), value: money(c.total),
@@ -295,32 +434,30 @@ function buildSlides(a) {
   const oddLead = lead("A typical month cost ", strong(money(a.typical)), `. ${oddName} cost `, strong(money(a.perMonth[a.odd])), ".");
   if (a.cause) oddLead.append(" The main reason: ", tag(a.cause), ", ", strong(money(a.cause.total)), ".");
   if (a.cause && Math.abs(a.withdrawn - a.cause.total) < 1) oddLead.append(" The same amount came out of savings.");
-  const odd = slide("peach", "wow", `${oddName} was the odd one out`, oddLead,
+  const odd = slide("peach", card("cool"), `${oddName} was the odd one out`, oddLead,
     columns(a.months.map((m, i) => ({
       label: monthName(m, "short").slice(0, 3), value: a.perMonth[i],
       text: (a.perMonth[i] / 1000).toLocaleString("nl-BE", { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + "k",
       hot: i === a.odd,
     }))));
 
-  const small = slide("sun", "wow", "The small stuff added up",
+  const small = slide("sun", card("wow"), "The small stuff added up",
     lead(strong(String(a.small.count)), ` payments under ${money(SMALL)} came to`),
     el("p", "viz huge", money(a.small.total)),
     el("div", "viz compare",
       compare("Share of all payments", a.small.count, a.count),
       compare("Share of the money", a.small.total, a.spent)));
 
-  const regulars = slide("mint", "wink", "We kept coming back",
+  const regulars = slide("red", card("inlove"), "We kept coming back",
     lead("The names that showed up most often."),
     rows(a.regulars.map((p) => ({ name: p.name, value: `${p.visits}×`, note: [tag(p.category), `, ${money(p.total)} in total`] }))));
+  regulars.classList.add("dense");
 
-  const biggest = slide("lilac", "wow", "The big ones",
-    lead("Largest single payments, regular bills left out."),
-    rows(a.biggest.map((t) => ({
-      name: t.name, value: money(t.amount),
-      note: [tag(t.category), `, ${+t.date.slice(8)} ${monthName(t.date.slice(0, 7))}`],
-    }))));
+  const biggest = slide("lilac", card("wow"), "The big ones",
+    lead("Bigger bubble, bigger bill. Regular bills left out."),
+    bubbles(a.biggest.map((t) => ({ ...t, when: `${+t.date.slice(8)} ${monthName(t.date.slice(0, 7), "short")}` }))));
 
-  const week = slide("blue", "happy", `${LONG[busiest]} is spending day`,
+  const week = slide("blue", card("coffee"), `${LONG[busiest]} is spending day`,
     lead(strong(String(a.weekdays[busiest])), ` of our ${a.count} payments happened on a ${LONG[busiest]}.`),
     columns(a.weekdays.map((n, i) => ({ label: DAYS[i], value: n, text: String(n), hot: i === busiest }))));
 
@@ -331,11 +468,11 @@ function buildSlides(a) {
   home.href = "../";
   const stamp = a.generatedAt
     ? new Date(a.generatedAt).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" }) : null;
-  const end = slide("blue", "happy", `That was ${YEAR}`,
+  const end = slide("blue", [card("happy"), card("happy", "lilac"), card("baby", "pink")], `That was ${YEAR}`,
     lead("On to the next one."),
     el("div", "actions", replay, home),
     stamp && el("p", "note", `Data from ${stamp}${a.uncategorised ? `, ${a.uncategorised} payments still unlabelled` : ""}.`));
-  end.classList.add("cover");
+  end.classList.add("cover", "family");
 
   return [cover, flow, where, odd, small, regulars, biggest, week, end];
 }
@@ -370,8 +507,14 @@ function paint() {
   });
 }
 
+function setHeld(on) {
+  held = on;
+  $("story").classList.toggle("still", paused || held);
+}
+
 function setPaused(on) {
   paused = on;
+  setHeld(held);
   $("story").classList.toggle("paused", on);
   $("pause").setAttribute("aria-label", on ? "Play" : "Pause");
 }
@@ -393,10 +536,10 @@ function wirePlayer() {
   story.addEventListener("pointerdown", (e) => {
     if (e.target.closest("a, button")) return;
     start = { x: e.clientX, y: e.clientY, at: performance.now() };
-    held = true;
+    setHeld(true);
   });
   window.addEventListener("pointerup", (e) => {
-    held = false;
+    setHeld(false);
     if (!start) return;
     const dx = e.clientX - start.x;
     const dy = e.clientY - start.y;
@@ -407,7 +550,7 @@ function wirePlayer() {
     const box = story.getBoundingClientRect();
     go(current + (e.clientX - box.left < box.width * 0.3 ? -1 : 1));
   });
-  window.addEventListener("pointercancel", () => { held = false; start = null; });
+  window.addEventListener("pointercancel", () => { setHeld(false); start = null; });
   story.addEventListener("contextmenu", (e) => e.preventDefault());
   $("pause").addEventListener("click", () => setPaused(!paused));
   $("prev").addEventListener("click", () => go(current - 1));
@@ -442,7 +585,7 @@ async function unlock(passphrase, remember) {
   if (!res.ok) throw new Error(`Could not load the data (${res.status}).`);
   const data = await decryptEnvelope(await res.json(), passphrase);
   if (remember) localStorage.setItem(STORAGE_KEY, passphrase);
-  startStory(data);
+  startStory(applyNames(data, await loadNames(data.categories).catch(() => [])));
 }
 
 const explain = (err) => (err.name === "OperationError" ? "That passphrase doesn't work." : err.message);
