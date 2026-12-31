@@ -137,6 +137,15 @@ ul, ol { list-style: none; }
 .legend .n, .row .n { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .legend .num { margin-left: auto; color: var(--soft); }
 .dot { flex: none; width: 10px; height: 10px; border-radius: 4px; background: #fff; }
+.glyph {
+  flex: none; display: inline-block; width: 1.15em; height: 1.15em;
+  -webkit-mask: center / contain no-repeat; mask: center / contain no-repeat;
+}
+.tag { white-space: nowrap; }
+.tag > span { margin-right: .35em; vertical-align: -.2em; }
+.tag > .dot { display: inline-block; vertical-align: 0; }
+.legend .glyph { width: 16px; height: 16px; }
+.legend .dot { margin: 0 3px; }
 .dot.kept { box-shadow: 0 0 0 1px #ced1d4; }
 
 /* Rows */
@@ -144,7 +153,7 @@ ul, ol { list-style: none; }
 .row { display: grid; grid-template-columns: 1fr auto; gap: 2px 14px; padding: 11px 0; }
 .row + .row { border-top: 1px solid #eef0f1; }
 .row .n { font-weight: 600; }
-.row small { grid-column: 1; color: var(--soft); font-size: 13px; }
+.row small { grid-column: 1 / -1; color: var(--soft); font-size: 13px; }
 .row .meter { grid-column: 1 / -1; height: 8px; margin-top: 5px; border-radius: 8px; background: #f4f5f6; overflow: hidden; }
 .meter b { display: block; height: 100%; border-radius: 8px; background: var(--blue); transform-origin: left; }
 

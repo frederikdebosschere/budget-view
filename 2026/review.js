@@ -72,7 +72,10 @@ async function decryptEnvelope(env, passphrase) {
 
 function analyse(data) {
   const cats = new Map(data.categories.map((c) => [c.id, c]));
-  const catName = (id) => cats.get(id)?.name ?? "Uncategorised";
+  const describe = (id) => {
+    const c = cats.get(id);
+    return c ? { name: c.name, color: c.color, icon: c.iconPNG } : { name: "Uncategorised", color: "#93979f" };
+  };
   const all = data.transactions.filter((t) => t.budgetMonth.startsWith(YEAR));
   const expenses = all.filter((t) => t.type === "expense");
   if (!expenses.length) throw new Error(`No ${YEAR} expenses in the published data.`);
@@ -87,14 +90,14 @@ function analyse(data) {
   const saved = sum(savings.filter((t) => direction(t) === "out")) - sum(savings.filter((t) => direction(t) === "in"));
 
   const categories = [...groupBy(expenses, (t) => t.mainCategoryID ?? "")]
-    .map(([id, list]) => ({ id, name: catName(id), color: cats.get(id)?.color ?? "#93979f", total: sum(list), list }))
+    .map(([id, list]) => ({ id, ...describe(id), total: sum(list), list }))
     .sort((a, b) => b.total - a.total);
 
   const topSubs = [...groupBy(categories[0].list.filter((t) => t.subCategoryID), (t) => t.subCategoryID)]
-    .map(([id, list]) => ({
-      name: cats.get(categories[0].id)?.subcategories.find((s) => s.id === id)?.name,
-      total: sum(list),
-    }))
+    .map(([id, list]) => {
+      const sub = cats.get(categories[0].id)?.subcategories.find((s) => s.id === id);
+      return { name: sub?.name, color: categories[0].color, icon: sub?.iconPNG ?? categories[0].icon, total: sum(list) };
+    })
     .filter((s) => s.name)
     .sort((a, b) => b.total - a.total);
 
@@ -104,7 +107,7 @@ function analyse(data) {
   const causes = categories
     .map((c) => {
       const values = inMonths(c.list);
-      return { name: c.name, total: values[odd], extra: values[odd] - median(values) };
+      return { ...c, total: values[odd], extra: values[odd] - median(values) };
     })
     .sort((a, b) => b.extra - a.extra);
   const cause = perMonth[odd] > typical && causes[0].extra > 0 ? causes[0] : null;
@@ -118,13 +121,15 @@ function analyse(data) {
     visits: list.length,
     total: sum(list),
     months: new Set(list.map((t) => t.budgetMonth)).size,
+    // A place can be filed under several categories; show its usual one.
+    category: describe([...groupBy(list, (t) => t.mainCategoryID)].sort((a, b) => b[1].length - a[1].length)[0][0]),
     list,
   }));
   const regulars = [...places].sort((a, b) => b.visits - a.visits).slice(0, 5);
   // Something paid in three or more months is a bill, not a big purchase.
   const biggest = places
     .filter((p) => p.months < 3)
-    .flatMap((p) => p.list.map((t) => ({ name: p.name, amount: t.amount, date: t.date, category: catName(t.mainCategoryID) })))
+    .flatMap((p) => p.list.map((t) => ({ name: p.name, amount: t.amount, date: t.date, category: describe(t.mainCategoryID) })))
     .sort((a, b) => b.amount - a.amount)
     .slice(0, 5);
 
@@ -159,6 +164,20 @@ function svg(tag, attrs, ...children) {
 }
 const use = (id, cls) => svg("svg", { class: cls, "aria-hidden": "true" }, svg("use", { href: `#${id}` }));
 const strong = (text) => el("strong", "num", text);
+
+// A category never appears without its glyph: the app's icon as a tinted mask,
+// or a plain dot for the few things that have none.
+function glyph(cat) {
+  const n = el("span", cat.icon ? "glyph" : cat.color ? "dot" : "dot kept");
+  n.style.background = cat.color;
+  if (cat.icon) {
+    const url = `url("data:image/png;base64,${cat.icon}")`;
+    n.style.webkitMaskImage = url;
+    n.style.maskImage = url;
+  }
+  return n;
+}
+const tag = (cat) => el("span", "tag", glyph(cat), cat.name);
 
 const FACES = {
   happy: ["M74 112c5-15 23-15 28 0M138 112c5-15 23-15 28 0", "M99 128c14 5 28 5 42 0 0 38-42 38-42 0Z", "M107 149c8-8 18-8 26 0-6 9-20 9-26 0Z"],
@@ -209,13 +228,13 @@ function columns(items) {
 
 function rows(items) {
   return el("ol", "viz card", ...items.map((i) =>
-    el("li", "row", el("span", "n", i.name), el("span", "num", i.value), i.note && el("small", "", i.note), i.meter)));
+    el("li", "row", el("span", "n", i.name), el("span", "num", i.value), i.note && el("small", "", ...i.note), i.meter)));
 }
 
 // One hundred cells share the income out; largest remainders get the leftovers.
 function rectangle(a) {
   const top = a.categories.slice(0, 5);
-  const parts = top.map((c) => ({ name: c.name, color: c.color, total: c.total }));
+  const parts = top.map((c) => ({ name: c.name, color: c.color, icon: c.icon, total: c.total }));
   const rest = a.spent - sum(top.map((c) => ({ amount: c.total })));
   if (rest > 0) parts.push({ name: "Everything else", color: "#a4a7ae", total: rest });
   if (a.income > a.spent) parts.push({ name: "Not spent", color: "", total: a.income - a.spent });
@@ -237,11 +256,8 @@ function rectangle(a) {
       grid.append(cell);
     }
   }
-  const legend = el("ul", "legend", ...parts.map((p) => {
-    const dot = el("span", p.color ? "dot" : "dot kept");
-    dot.style.background = p.color;
-    return el("li", "", dot, el("span", "n", p.name), el("span", "num", money(p.total)));
-  }));
+  const legend = el("ul", "legend", ...parts.map((p) =>
+    el("li", "", glyph(p), el("span", "n", p.name), el("span", "num", money(p.total)))));
   return el("div", "viz", grid, legend);
 }
 
@@ -270,14 +286,14 @@ function buildSlides(a) {
     rectangle(a));
 
   const where = slide("blue", "wink", `${topShare} went to three things`,
-    a.topSub && lead(`${a.topSub.name} alone was `, strong(money(a.topSub.total)), "."),
+    a.topSub && lead(tag(a.topSub), " alone was ", strong(money(a.topSub.total)), "."),
     rows(a.categories.slice(0, 5).map((c) => ({
-      name: c.name, value: money(c.total),
+      name: tag(c), value: money(c.total),
       meter: el("div", "meter", sized("", "width", c.total / a.categories[0].total, c.color)),
     }))));
 
   const oddLead = lead("A typical month cost ", strong(money(a.typical)), `. ${oddName} cost `, strong(money(a.perMonth[a.odd])), ".");
-  if (a.cause) oddLead.append(` The main reason: ${a.cause.name}, `, strong(money(a.cause.total)), ".");
+  if (a.cause) oddLead.append(" The main reason: ", tag(a.cause), ", ", strong(money(a.cause.total)), ".");
   if (a.cause && Math.abs(a.withdrawn - a.cause.total) < 1) oddLead.append(" The same amount came out of savings.");
   const odd = slide("peach", "wow", `${oddName} was the odd one out`, oddLead,
     columns(a.months.map((m, i) => ({
@@ -295,13 +311,13 @@ function buildSlides(a) {
 
   const regulars = slide("mint", "wink", "We kept coming back",
     lead("The names that showed up most often."),
-    rows(a.regulars.map((p) => ({ name: p.name, value: `${p.visits}×`, note: `${money(p.total)} in total` }))));
+    rows(a.regulars.map((p) => ({ name: p.name, value: `${p.visits}×`, note: [tag(p.category), `, ${money(p.total)} in total`] }))));
 
   const biggest = slide("lilac", "wow", "The big ones",
     lead("Largest single payments, regular bills left out."),
     rows(a.biggest.map((t) => ({
       name: t.name, value: money(t.amount),
-      note: `${t.category}, ${+t.date.slice(8)} ${monthName(t.date.slice(0, 7))}`,
+      note: [tag(t.category), `, ${+t.date.slice(8)} ${monthName(t.date.slice(0, 7))}`],
     }))));
 
   const week = slide("blue", "happy", `${LONG[busiest]} is spending day`,
